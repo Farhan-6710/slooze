@@ -1,0 +1,109 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+type AuthPayload {
+  token: String!
+  user: User!
+}
+
+type CategoryCount {
+  category: String!
+  count: Int!
+}
+
+input CreateProductInput {
+  category: String!
+  description: String
+  imageUrl: String
+  name: String!
+  price: Float!
+  quantity: Int!
+  sku: String!
+  status: String = "ACTIVE"
+}
+
+type DashboardStats {
+  categoryDistribution: [CategoryCount!]!
+  lowStockCount: Int!
+  outOfStockCount: Int!
+  totalCategories: Int!
+  totalInventoryValue: Float!
+  totalProducts: Int!
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+input LoginInput {
+  email: String!
+  password: String!
+}
+
+type Mutation {
+  createProduct(input: CreateProductInput!): Product!
+  deleteProduct(id: ID!): Boolean!
+  login(input: LoginInput!): AuthPayload!
+  signup(input: SignupInput!): AuthPayload!
+  updateProduct(id: ID!, input: UpdateProductInput!): Product!
+}
+
+type Product {
+  category: String!
+  createdAt: DateTime!
+  description: String
+  id: ID!
+  imageUrl: String
+  name: String!
+  price: Float!
+  quantity: Int!
+  sku: String!
+  status: ProductStatus!
+  updatedAt: DateTime!
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  OUT_OF_STOCK
+}
+
+type Query {
+  dashboardStats: DashboardStats!
+  me: User!
+  product(id: ID!): Product!
+  products: [Product!]!
+}
+
+enum Role {
+  MANAGER
+  STORE_KEEPER
+}
+
+input SignupInput {
+  email: String!
+  name: String!
+  password: String!
+  role: String = "STORE_KEEPER"
+}
+
+input UpdateProductInput {
+  category: String
+  description: String
+  imageUrl: String
+  name: String
+  price: Float
+  quantity: Int
+  sku: String
+  status: String
+}
+
+type User {
+  createdAt: DateTime!
+  email: String!
+  id: ID!
+  name: String!
+  role: Role!
+}

@@ -1,0 +1,89 @@
+========================================
+  CLIENT DATA FLOW — Slooze Frontend
+========================================
+
+1. ENTRY POINT: src/app/layout.tsx
+   - Root layout loads Inter + Convergence fonts via next/font/google
+   - Wraps entire app in <AppProviders> which composes:
+     * ThemeProvider (next-themes: light/dark/system mode)
+     * ApolloProvider (Apollo Client configured with auth header link)
+     * AuthProvider (custom JWT auth context)
+   - Renders <Toaster /> from sonner for toast notifications
+   - All children pages render inside this layout
+
+2. PROVIDER CHAIN: src/providers/
+   a) ThemeProvider.tsx → wraps next-themes, reads class attribute for dark mode
+   b) ApolloProvider.tsx → imports singleton Apollo Client from lib/apollo-client.ts
+   c) AuthProvider.tsx → on mount:
+      - Reads "slooze_token" from localStorage
+      - If token exists → fires ME_QUERY (GraphQL) to validate & fetch user
+      - If no token → sets loading=false, user=null
+      - Exposes: { user, loading, login(token, user), logout(), refetchUser() }
+
+3. APOLLO CLIENT: src/lib/apollo-client.ts
+   - Creates HttpLink pointing to NEXT_PUBLIC_GRAPHQL_URL (default: http://localhost:4000/graphql)
+   - Chains an authLink that reads localStorage token and sets Authorization: Bearer <token> header
+   - Uses InMemoryCache with cache-and-network fetch policy
+
+4. ROUTING & PAGES: src/app/
+   a) page.tsx (/) → Landing page. If authenticated, redirects to /products (or /dashboard for managers)
+   b) dashboard/page.tsx → Manager-only dashboard. Wrapped in <RoleGuard allowedRoles={[MANAGER]}>
+      - Uses useDashboard() hook → fires DASHBOARD_STATS query
+      - Renders StatCard components for: total products, categories, low stock, out of stock, inventory value
+      - Shows category distribution breakdown
+   c) products/page.tsx → Product listing for all authenticated users
+      - Uses useProducts() hook → fires GET_PRODUCTS query
+      - Renders ProductCard for each product in a responsive grid
+      - Search/filter by category
+      - "Add Product" button → navigates to /products/new
+      - Each card has Edit/Delete actions
+   d) products/new/page.tsx → ProductForm for creating a new product
+      - Uses useCreateProduct() hook → fires CREATE_PRODUCT mutation
+   e) products/[id]/edit/page.tsx → ProductForm pre-filled for editing
+      - Uses useProduct(id) to fetch, useUpdateProduct() to save
+
+5. COMPONENT HIERARCHY:
+   layout.tsx
+     └─ AppProviders (Theme → Apollo → Auth)
+         ├─ Toaster (sonner)
+         └─ Page content
+              ├─ Navbar (src/components/layout/Navbar.tsx)
+              │    ├─ Brand link
+              │    ├─ Nav links (conditional on role: Dashboard for MANAGER, Products for all)
+              │    ├─ ModeToggle (light/dark switch)
+              │    └─ AccountDropdown / UserAvatar
+              └─ Page body (wrapped in RoleGuard where needed)
+
+6. AUTH FLOW:
+   a) Unauthenticated user visits → page.tsx shows login/signup links
+   b) User clicks "Login" → AccountDropdown opens Modal with LoginForm
+   c) LoginForm submits → fires LOGIN_MUTATION via useMutation
+   d) On success: calls auth context login(token, user) → stores token in localStorage, sets user state
+   e) Apollo Client now includes Bearer token on all subsequent requests
+   f) Navbar re-renders with role-appropriate links
+   g) Logout: clears token from localStorage, clears Apollo cache, sets user=null
+
+7. GRAPHQL LAYER: src/graphql/
+   Queries (src/graphql/queries/):
+     - products.ts → GET_PRODUCTS, GET_PRODUCT
+     - dashboard.ts → DASHBOARD_STATS, ME_QUERY
+   Mutations (src/graphql/mutations/):
+     - auth.ts → LOGIN_MUTATION, SIGNUP_MUTATION
+     - products.ts → CREATE_PRODUCT_MUTATION, UPDATE_PRODUCT_MUTATION, DELETE_PRODUCT_MUTATION
+
+8. CUSTOM HOOKS: src/hooks/
+   - useProducts.ts → useProducts(), useProduct(id), useCreateProduct(), useUpdateProduct(), useDeleteProduct()
+   - useDashboard.ts → useDashboard() (returns stats, loading, error)
+   Each hook wraps Apollo useQuery/useMutation with typed returns.
+
+9. SHARED COMPONENTS: src/shared/
+   - AccountDropdown → shows Sign Up / Login dropdown when unauthenticated, UserAvatar when authenticated
+   - UserAvatar → avatar with dropdown menu (Profile info, Sign Out with ConfirmationModal)
+   - ModeToggle → custom toggle switch for light/dark theme
+
+10. KEY CONVENTIONS:
+    - Modals: always use <Modal> from src/components/modals/Modal.tsx
+    - Toasts: use showToast() from src/config/ToastConfig.ts (wraps sonner)
+    - Role guards: <RoleGuard> component wraps restricted pages, redirects unauthorized users to /products
+    - Styling: Tailwind CSS + shadcn/ui components, cn() utility for conditional classes
+    - State: Apollo cache for server data, React context for auth state only

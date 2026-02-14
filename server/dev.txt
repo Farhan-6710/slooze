@@ -1,0 +1,63 @@
+================================================================================
+                        SLOOZE SERVER — DATA & APP FLOW
+================================================================================
+
+1. ENTRY POINT: src/main.ts
+   - NestFactory bootstraps the AppModule
+   - CORS enabled for http://localhost:3000 (Next.js client)
+   - Server listens on port 4000
+   - GraphQL Playground available at http://localhost:4000/graphql
+
+2. MODULE LOADING: src/app.module.ts
+   - GraphQLModule (code-first, auto-generates schema.gql)
+   - PrismaModule (global, provides DB access to all modules)
+   - AuthModule (login, signup, JWT, guards)
+   - ProductsModule (CRUD for commodities)
+   - DashboardModule (aggregated statistics)
+
+3. DATABASE LAYER: prisma/schema.prisma → PrismaService
+   - SQLite database at prisma/dev.db
+   - Models: User (id, email, password, name, role) and Product (id, name, sku, category, price, quantity, description, imageUrl, status)
+   - PrismaService is a global singleton wrapping PrismaClient
+
+4. AUTHENTICATION FLOW:
+   a. Client sends GraphQL mutation: login(input: {email, password})
+   b. AuthResolver.login() → AuthService.login()
+   c. AuthService finds user by email in Prisma
+   d. Compares password hash with bcryptjs
+   e. If valid, signs a JWT with {userId, email, role} using JwtService
+   f. Returns { token, user } to client
+   g. Signup flow is similar: validates uniqueness, hashes password, creates user, returns JWT
+
+5. REQUEST AUTHORIZATION:
+   a. Client includes "Authorization: Bearer <token>" header on every GraphQL request
+   b. GqlAuthGuard (src/auth/guards/gql-auth.guard.ts) intercepts protected resolvers
+   c. Extracts token from header, verifies with JwtService
+   d. Attaches decoded payload to req.user (available via @CurrentUser decorator)
+   e. RolesGuard checks @Roles() decorator against req.user.role
+
+6. PRODUCTS DATA FLOW:
+   a. Query: products → ProductsResolver.products() → ProductsService.findAll() → Prisma query
+   b. Query: product(id) → ProductsResolver.product() → ProductsService.findOne() → Prisma findUnique
+   c. Mutation: createProduct(input) → validates SKU uniqueness → Prisma create
+   d. Mutation: updateProduct(id, input) → validates existence + SKU uniqueness → Prisma update
+   e. Mutation: deleteProduct(id) → validates existence → Prisma delete
+   All product endpoints require GqlAuthGuard (authenticated user)
+
+7. DASHBOARD DATA FLOW:
+   a. Query: dashboardStats → DashboardResolver.dashboardStats()
+   b. Protected by GqlAuthGuard + RolesGuard(@Roles('MANAGER'))
+   c. DashboardService fetches all products, then computes:
+      - totalProducts, totalCategories, lowStockCount, outOfStockCount
+      - totalInventoryValue (price × quantity summed)
+      - categoryDistribution (category → count map)
+   d. Returns aggregated DashboardStats object
+
+8. SEED DATA: prisma/seed.ts
+   - Creates 2 demo users: manager@slooze.com (MANAGER) and storekeeper@slooze.com (STORE_KEEPER)
+   - Both with password "password" (hashed with bcrypt)
+   - Creates 15 sample commodity products across multiple categories
+
+SUMMARY:
+  Request → NestJS → GraphQL Resolver → Service → Prisma → SQLite → Response
+  Auth: JWT in header → GqlAuthGuard verifies → RolesGuard checks role → Handler executes

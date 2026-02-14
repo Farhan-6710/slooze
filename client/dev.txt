@@ -1,0 +1,80 @@
+================================================================================
+                        SLOOZE CLIENT — DATA & APP FLOW
+================================================================================
+
+1. ENTRY POINT: src/app/layout.tsx
+   - Root layout renders fonts, global CSS, and wraps children in <AppProviders>
+   - Also renders <Navbar /> (visible only when authenticated) and <Toaster /> for notifications
+
+2. PROVIDER CHAIN: src/providers/AppProviders.tsx
+   - ThemeProvider (next-themes) → handles light/dark mode via CSS class on <html>
+   - ApolloProvider → wraps app with Apollo Client for GraphQL communication
+   - AuthProvider → manages user authentication state
+
+3. APOLLO CLIENT: src/lib/apollo-client.ts
+   - httpLink points to http://localhost:4000/graphql (NestJS server)
+   - authLink reads JWT token from localStorage("slooze_token") and attaches as Authorization header
+   - Cache: InMemoryCache with cache-and-network fetch policy
+
+4. AUTHENTICATION FLOW:
+   a. On app load, AuthProvider checks localStorage for "slooze_token"
+   b. If token exists, fires ME_QUERY (GraphQL: { me { id email name role } })
+   c. If valid, sets user in React context; if invalid/expired, clears token
+   d. LOGIN: LoginForm sends LOGIN_MUTATION → receives { token, user }
+      → AuthProvider.login() stores token in localStorage + sets user state
+   e. SIGNUP: SignUpForm sends SIGNUP_MUTATION → same flow as login
+   f. LOGOUT: clears localStorage, resets user state, clears Apollo cache
+
+5. ROUTING & PAGE FLOW:
+   - / (Home/page.tsx)
+     → If authenticated: redirects to /dashboard (Manager) or /products (Store Keeper)
+     → If not: shows landing page with Account dropdown for login/signup
+   - /dashboard (dashboard/page.tsx)
+     → Wrapped in <RoleGuard allowedRoles={['MANAGER']}>
+     → If not Manager: redirects to /products
+     → Shows stat cards + category distribution + stock alerts table
+   - /products (products/page.tsx)
+     → Wrapped in <RoleGuard allowedRoles={['MANAGER', 'STORE_KEEPER']}>
+     → Shows search + category filter + product card grid
+     → Edit → navigates to /products/[id]/edit
+     → Delete → opens ConfirmationModal → calls DELETE_PRODUCT_MUTATION
+   - /products/new (products/new/page.tsx)
+     → ProductForm component → CREATE_PRODUCT_MUTATION → redirects to /products
+   - /products/[id]/edit (products/[id]/edit/page.tsx)
+     → Fetches product by ID → pre-fills ProductForm → UPDATE_PRODUCT_MUTATION
+
+6. COMPONENT HIERARCHY:
+   layout.tsx
+   ├── AppProviders (Theme → Apollo → Auth)
+   ├── Navbar (brand, nav links based on role, ModeToggle, AccountDropdown)
+   ├── {page content}
+   └── Toaster (sonner)
+
+   Navbar renders:
+   ├── Brand "Slooze"
+   ├── Dashboard link (Manager only)
+   ├── Products link (all roles)
+   ├── ModeToggle (light/dark switch)
+   └── AccountDropdown → UserAvatar (if logged in) or Login/Signup dropdown
+
+7. STATE MANAGEMENT:
+   - Server data: Apollo Client cache (products, dashboard stats, user profile)
+   - Auth state: React context (AuthProvider)
+   - Theme: next-themes (persisted in localStorage by next-themes)
+   - No Redux or Zustand — Apollo + Context is sufficient for this scope
+
+8. KEY PATTERNS:
+   - All modals use <Modal> wrapper from components/modals/Modal.tsx
+   - Destructive actions use <ConfirmationModal> from components/modals/ConfirmationModal.tsx
+   - Toasts use showToast() from config/ToastConfig.ts (wraps sonner)
+   - Role-based guards: <RoleGuard> component checks user role, redirects if unauthorized
+   - GraphQL queries/mutations organized in graphql/queries/ and graphql/mutations/
+   - Custom hooks (useProducts, useDashboard) abstract Apollo query logic
+   - shadcn/ui components for consistent design system
+
+9. DATA FLOW SUMMARY:
+   User Action → Component → Custom Hook (or direct mutation) → Apollo Client
+   → GraphQL Request (with JWT header) → NestJS Server → Response
+   → Apollo Cache Update → React Re-render → UI Update
+
+   Auth: localStorage token → Apollo authLink → Server GqlAuthGuard → Authorized/Rejected
